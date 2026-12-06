@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>One less lonely girl</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; }
+  #start {
+    position: fixed; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center;
+    background: #000; color: #b9c3ee; cursor: pointer; border: 0; width: 100%;
+    font: 600 1.05rem/1.3 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: .04em;
+  }
+  #start:focus-visible, #sound:focus-visible { outline: 2px solid #8fa4ff; outline-offset: 3px; }
+  #sound {
+    position: fixed; z-index: 1; right: max(14px, env(safe-area-inset-right)); top: max(14px, env(safe-area-inset-top));
+    display: none; padding: 8px 14px; border-radius: 999px; border: 1px solid #3a4160; background: rgba(0,0,0,.55);
+    color: #b9c3ee; font: 600 .85rem system-ui, sans-serif; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="A portrait made out of words"></canvas>
+<button id="start" type="button">Tap to begin</button>
+<button id="sound" type="button">Sound on</button>
+
+<script>
+// ---------- change these ----------
+const TEXT = "every star in this galaxy started as a tiny spark and I keep looking up because you are my favorite light. some nights I count them and lose track, but I never lose track of you. the universe is huge and loud and cold, and somehow you made it feel small and warm and safe. stay close, stay curious, stay exactly who you are. ";
+const BG = "#000";
+const FONT_SCALE = 1.15;            // bigger = bolder letters
+const REVEAL = 25;                  // rows revealed per second (0 = show instantly)
+const LIFT = [60, 70, 100];         // brightens the dark background text
+const LABEL = "One less lonely girl";
+const HIGHLIGHT = "rgb(45, 95, 235)";
+const MUSIC = "one_less_lonely_girl.mp3";   // your mp3: upload it next to this file with exactly this name
+const VOLUME = 0.8;
+const START = 0;              // start at this second (skips an intro)
+
+// each letter is a color: [red, green, blue]
+const PALETTE = {
+  "0": [11, 9, 11],
+  "1": [60, 4, 2],
+  "2": [37, 37, 39],
+  "3": [109, 15, 0],
+  "4": [77, 30, 22],
+  "5": [45, 45, 45],
+  "6": [141, 23, 0],
+  "7": [61, 59, 59],
+  "8": [122, 42, 15],
+  "9": [141, 60, 32],
+  "a": [179, 57, 3],
+  "b": [100, 88, 87],
+  "c": [156, 79, 53],
+  "d": [218, 89, 6],
+  "e": [188, 96, 56],
+  "f": [165, 105, 87],
+  "g": [146, 131, 129],
+  "h": [210, 122, 82],
+  "i": [195, 135, 116],
+  "j": [249, 129, 30],
+  "k": [236, 145, 100],
+  "l": [253, 153, 61],
+  "m": [201, 166, 158],
+  "n": [248, 166, 125],
+  "o": [255, 184, 95],
+  "p": [253, 193, 150],
+  "q": [244, 207, 196],
+  "r": [255, 217, 170],
+  "s": [255, 240, 135],
+  "t": [255, 245, 188],
+  "u": [255, 251, 221],
+  "v": [255, 255, 253]
+};
+
+// the picture: one letter per spot = which color the text has there
+const ROWS = [
+  "22225552225555555555555555555555555555555555555555555555555555555555555555555552225555b725527b225222",
+  "2222222555555555555555555555555555555555555555555555555555555555555555555555555227555555555222222222",
+  "2222227bb5555555555555555555555555555555555555555555555555555555555555555555552255557555555522222222",
+  "5227555775555555555555555555555555555555555555555555555555555555555555555555552557777555525555552222",
+  "b72555555555555555555555555555555555555555555555555555555555555555bb7555557b757755255555555555552222",
+  "752555555555555555555555555555555555555555555555555555555555555555bbb555557b577552555555555555522522",
+  "55555555555555555555555555555555555555555555555555555555555555555555555555255555b7555252522555222222",
+  "5575555555555555555555555555555555555555555555555555555555555555555525552225555557555555555555555252",
+  "b7b7755555555555555555555555555555555555555555555555555555557575555555522b57755555555555555555555557",
+  "55555555555555555555555555555555555555555555555555555555555577b7555722222bb7bb5555555555555255552557",
+  "5555555555555555555555555555555555555555555555555555555555575bggbbb500000022225225555555555222222222",
+  "555555555555555555555555555555555555555555555555555555557b522222000000000000002222555555555522222222",
+  "5555555555555555555555555555555555555555555555555555552272000000000000000000000002222222555522222222",
+  "5555555555555555555555555555555555555555555555555555220000000000000000007000000000002222255522222222",
+  "5577555555555555555555555555555555555555555555555522000000000000000000000000077770000022225552222522",
+  "7755555555555555555555555555555555555555555555555520000000000000000000000000770077000222222555555552",
+  "5222255555555555555555555555555555555555555557775200000000000000000000000000700070000000022225555552",
+  "552255555555555555555555555555555555555555555b720000070572000200000000000000000000000000002225555552",
+  "5555555555555555555555555555555555555555555555200077707b77702000000000000000000000000000000225555522",
+  "55555555577555555555555555555555555555555555200000727bgfb7770000700070000000000000200000000bb2555522",
+  "555555555775555555555555555555555555555555520000057bmqiig7777777777777777000000022200000000052555522",
+  "2555255555555555555555555555555555555557775007707bgtupnnmb777777777777777700000022000000000022255522",
+  "2222225555555555555555555555555555555557b50077027bmqqppppf777777777777777777777277000072007002252222",
+  "555522555555555555555555555555555555555550077772577gmiimmf477777777777777777777777077772007702252222",
+  "5557b75555555555555557bbb55555555555555500007bfgfb77bfiiif777777777177777777777777777777007702222222",
+  "5577b55555555555555555bb755557bb555555200002bmtvumfbbbfiifb41777777777777777777711777777777005222225",
+  "755bgb555555555555555555555555752255520002275bgpqqnffcfiiifb477777777777777777771777777777700bb72222",
+  "555757555555555555555555555555555555520077bb72777fffffiiiiif9477777777777777777777777777777707775225",
+  "555775555555555555555555555555555555205giiippi71119fhinppnnifc44107777777777777777777777777002222222",
+  "555255555552277gb555555555555555555202gqvupnnruumffiirvvupnkhecc984107777777770177777777777002222222",
+  "55222222255255555555557bbb75555555522gvvvvvvtrpprnnptvvvvtpkhheecc9984177077700717777777777022277222",
+  "2222225bgggb7555555555bggggb55555520buvvvvvvvvvvvvvvvvqvvrnkheeecccecc981107777777777777770022222222",
+  "222225bgmmmmb75555555557bggg75555225guvvvvvvvvvvvvvvmgmvvrnkhe9c98489cec9931111111177777770222222222",
+  "2225557bggggb72552225557bgbb757bbgmquuvvvvvvvvvvvvvgbgqvvupnkhecb17704ceeeec888884477777700222255222",
+  "2255555555775555bgmmgggqqqmmmmqquvvvvvvvvvvvvvvvvqbbbgqvvvvrnkhhhc411149ehkkhhhkic4777770775777gg552",
+  "22255555557bb77bgquvvvvvvvvvvvvvvvvvuuuvvvvvvvvvvgb7bqvvvvvvupnkkknkhec9ceknnnnrpn8177705ggbgg5gg555",
+  "555555527bgmqmmmmuuuvvvvvvvvvvvuutrrrrtuvvvvvvvvvvvvvvvvvvvvvvvqpnkkkkknnnnpnnrutn477700227b7g7bb222",
+  "555557b7ggmuuvuuuuuuuvvvvvvvvvutrppppppruvvvvvvvvuuvvvvvvvvvvvvvvvurrppppprrppuurc77702222257g775222",
+  "757bbbgbgqvvvuuttrrrtuvvvvvvvuurrrrpnknptuvvvvvtppvvvvvvuvvvvvqqvvvvvuuttrttruvqf477777522227bmg7222",
+  "ggmmmmgmuvvvvutpppprruuuuuuutttrpppnkkknruuuuutrptutpppuvvvvvvvqquvvvvvuutuqquqh84777gb2222225gg5222",
+  "muvvvvuvvvuutrppnkkpttrrrtttrpnkkknkkhhkprrrttrrppnkhkprttuvvvvvvvvvvvvvutqqqpkh94770522222222522222",
+  "vvvvvvvvurppppnnknpppppnnnkheehhhhhhheehhhkprtrpmiiihhkpuvuuuvvvvvvvvvvvutqrnnnhfb770b52222222222222",
+  "vvvvvvuuurpnppnnkkkknnknkkkkkkhecccfceeehhiprrpmiiihhhkptuvvuuvvvvvvvvvuuqpkkknnpf775522522222222222",
+  "uuuutuuuutpnnkkkhhhkkknnprturkeccccc989fhinpmmmmiimppppprtuvvurruuuvvvuuqpnprquqib57bb22222222222222",
+  "uuuuttttttrnnkheehknnkkptuvrnhee999838cciippmmmmmqvuuuuvvqquuuqrrrtuuvqmgmquuum700707b22222222222222",
+  "trpprruvuutrpoheehknnnnruutrneee998388cfimpmmmmmquuuuvvvuqqqrqrpprtuvqg5227ggb2200702222222222222222",
+  "rppruvvvuttrpolheeknnpopttttncc983389cinmmmmqqquuvvvvvvuuuqqqqqquuuvqb222222222200702222222222222222",
+  "rrrtuuuuuttrpoleehpprtnprtuth9cc9889cimpmmmqquuvvuvvvvvvvvuuqquuvvvqb2222222222220002222222222222222",
+  "pprrrtuuutspoolehnrtvunnptuphefffffcfmppmmqquuuuuuuvvvvuqmmquuuuuuqg22577522222200022222222222222222",
+  "ppppptvuutpprrlhkptvvtlkprpnhfc487bbfffffffiqvvuutrrpfbbbbgfmuvvuqmb7bgggb22222200022222222222222222",
+  "pppptuuutrrtttrpnruuuronprnknf77714477fbb89cnruutrkcb77b77b7fqvvuqqmgggmgb22222000222222222222222222",
+  "pprttuuttuuttuutpttuvrnnpnkpf520744bbbbb7b9cennppi94477777577mvvuqqqqmggb222222000222222222272222222",
+  "rttrrtttutttttutrrtuuupppnic477777bggfbbbffffekni944447707777gqvvvvuqqqmgbb72220022222222227gb222222",
+  "uttrrtttttuttuutrrttuurpphkc8447bggiiggffccccchkmic9847777777bmvvvvutpmmmmmgbbb722222222222252222222",
+  "uutrttrrtttttuuttttuurnnhkpmicbfgmmqmggfcccccehkpprpiifggb77biqvvvupnmpqqmmmgmggb5555552222222222222",
+  "uttttrrttrrtuuuuuuuutpnhehknnnmqqqqmmifcccccccehhknpptrpmggiiqvvvurpniiimmmmmmmg57555b77555222222ggb",
+  "ttrpoprtrrtuuuuuuutprrrtuttttuvuqqmiifccffccc99ceehkpuvruquuuuvvurpkkimmggmmmmgg5g75577577555777bmqm",
+  "poooprttrttuttuttrprrtvvvvvvvurqqqiiffffifccc88999chntutuuvvvrrtrnkkhimqmmqqqqg75bb555557755577b57gg",
+  "llloprpppprrrrrppnkpruvvvvuutpqpmiffcffffc9c9333339ekrvvuuuutkknnkkkiimqqquuqq7555gb5555555555575557",
+  "adekklllllkkknnnnkknpruuuttrprmifcffccffc8891113339hnuvvutrpkhkkkhkknquuqgqqqm7557gmb55557bb57bb5555",
+  "a6666aaaaaaaeeheeeehknrrrrpnkiffiic89cfc8883311388chnvvuutnkknnnnnnimuub7gqqgmb5557mb55555bb5bmg5555",
+  "ljdaaa666666aaaadjlllonpppnhkkmmic389cc89888833888chpvvturnnnprrrpppnqq5bmmm577757bgm555555555b75555",
+  "oojaa663366aaadjjlllllooonknppihe888483388883333389enupttpnnnprrrrprqquggmg555755557q755555555775555",
+  "oldaa6666aadjljjllllllooonknnfff931111189931113388chnnhpnnpknnnpppppqqbmqg5555555555mm555gg5577gg555",
+  "ldaaaaaaddjlljjjlllllooonkhhhhe9311111399311111399enkhhnhkpkkkkknnnnqqgmb55555555555bmb5bm7555775555",
+  "aaadjjjdjlllllllllllooookeehhcc81111118c91111138cekpnknphhkhhhkeknnimqm55555555557g7gmb57g7b75ggb555",
+  "36ajlllollllllllllloooooheec9cc83111139c311111389enrpknphfhecehehkiimqm5557g75555775577bgqqqmggg7555",
+  "33dloosoollljjlllloolooheeaccff833113899333333389hinhhkhfffc9ceceffimqg5557bggbquvvmmgmuvvvvvvvb5555",
+  "36ajosssojjjjjllloolllkeaceehif83333889933398339cfhc9eif9cc98899ccffmmgb555guvvvvvvvvvvvvvvvvvvm5555",
+  "a6adossojddjlllllljdjlaaaehkiic83339889c88ff933cfif839998999888899bbgimgbbbvvvvvvvvuuvuuvvvvvvvvb555",
+  "daadosojaddllllljeadlh669eiiif9888ce99cc9fif989ffic31888838999ccccbfipuvvvvvvvvvvvvvvvvuuuuutvvvvqgm",
+  "jdadloddddjolljdaaadha338ffffc999fhifc99ciicccffff9348843389fffffffnpuuvvvvvvvvvvvvvvvvvvuuuvvvvvg77",
+  "ljdadddddjlljjdaa66ee6339fffc699fffifc889cfffcffff888884843cigffhfehptuvvvvvvvvvvvvvvvvvvvvvvvvvvvuq",
+  "oldaddddjlllljdda66a63369ccec9c9999983888cccccf99c998888838fiinknhelsuuvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+  "oljadjjjllooljdda6336633669ccc988863338836899cc889cc9888889hnprsutttuuvvvvuvvvvvvvvvvvuuuuuuvvvvvvv",
+  "pojddjjlloooollja6336633366cecc8363333666aaaeec8889cc9338chkoosttuuvutttttttuuuuuvvuutttttttuuuvuuuu",
+  "tssoljjjlooosppod6333333336ccc933366636aadjlkhee9989cc868cnollsstuvutssssssstttttttttttttttttuuttttt",
+  "uuttsollllostttoda333363336669c63366a66dddlopnhkeeeeaeec99kollosssttsooooossssssstssstttssttttttsstt",
+  "uuuuttsoooprsttod633336633666aa6666adaadjdjptrkknkklljjdadjlllllosssojjjloooooossssssssssssstttsssss",
+  "vvvuuuttssrrrtroea6666666666aaaadddddddjljjonpllooooolljjjjljjjjlloljddjjjllloooooooosssssssssssssss"
+];
+// -----------------------------------
+
+const colors = {};
+for (const k in PALETTE) {
+  colors[k] = "rgb(" + PALETTE[k].map((v, i) => Math.round(v + LIFT[i] * (1 - v / 255))).join(",") + ")";
+}
+const cols = Math.max(...ROWS.map(r => r.length));
+const rows = ROWS.length;
+ROWS.forEach((r, i) => { ROWS[i] = r.padEnd(cols, r[r.length - 1]); });
+
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const art = document.createElement("canvas");
+let dpr = 1, cellH = 1, IW = 1, IH = 1;
+let startTime = null, finished = false, running = false;
+
+function build() {
+  dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cellH = Math.min(innerWidth / (cols * 0.6), innerHeight / rows);
+  IW = Math.floor(cols * 0.6 * cellH);
+  IH = Math.floor(rows * cellH);
+  canvas.width = art.width = Math.round(IW * dpr);
+  canvas.height = art.height = Math.round(IH * dpr);
+  canvas.style.width = IW + "px";
+  canvas.style.height = IH + "px";
+
+  const a = art.getContext("2d");
+  a.setTransform(dpr, 0, 0, dpr, 0, 0);
+  a.fillStyle = BG;
+  a.fillRect(0, 0, IW, IH);
+  a.textBaseline = "top";
+  a.font = "bold " + (cellH * FONT_SCALE) + "px Arial, Helvetica, sans-serif";
+
+  let i = 0;
+  for (let y = 0; y < rows; y++) {
+    let x = 0;
+    while (true) {
+      const ch = TEXT[i % TEXT.length];
+      const adv = a.measureText(ch).width;
+      if (x + adv > IW) break;
+      if (ch !== " ") {
+        a.fillStyle = colors[ROWS[y][Math.min(cols - 1, Math.floor(x * cols / IW))]];
+        a.fillText(ch, x, y * cellH);
+      }
+      x += adv;
+      i++;
+    }
+  }
+
+  // highlighted label in the middle
+  const lw = a.measureText(LABEL).width;
+  const pad = cellH * 0.2;
+  const bx = (IW - lw) / 2 - pad, by = Math.floor(rows / 2) * cellH;
+  a.fillStyle = HIGHLIGHT;
+  a.fillRect(bx, by, lw + 2 * pad, cellH * FONT_SCALE * 1.15);
+  a.fillStyle = "#fff";
+  a.fillText(LABEL, bx + pad, by);
+}
+
+function draw(shown) {
+  const h = Math.min(art.height, Math.ceil(shown * dpr));
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = BG;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (h > 0) ctx.drawImage(art, 0, 0, art.width, h, 0, 0, art.width, h);
+}
+
+function frame(ts) {
+  if (startTime === null) startTime = ts;
+  const shown = REVEAL === 0 ? IH : Math.min(IH, (ts - startTime) / 1000 * REVEAL * cellH);
+  draw(shown);
+  if (shown < IH) requestAnimationFrame(frame); else finished = true;
+}
+
+build();
+draw(0);
+
+let resizeTimer;
+addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { build(); draw(running && !finished ? 0 : IH); if (running && !finished) { startTime = null; requestAnimationFrame(frame); } }, 120);
+});
+
+// ----- start + music -----
+const startBtn = document.getElementById("start");
+const soundBtn = document.getElementById("sound");
+const bgm = new Audio(MUSIC);
+bgm.loop = true;
+bgm.volume = VOLUME;
+let hasMusic = true;
+bgm.addEventListener("error", () => {
+  hasMusic = false;
+  soundBtn.style.display = "none";
+  console.warn("Music not found: upload " + MUSIC + " next to index.html");
+});
+
+startBtn.addEventListener("click", () => {
+  startBtn.style.display = "none";
+  running = true;
+  requestAnimationFrame(frame);
+  if (START) bgm.currentTime = START;
+  bgm.play().then(() => { if (hasMusic) soundBtn.style.display = "block"; }).catch(() => {});
+});
+
+soundBtn.addEventListener("click", () => {
+  if (bgm.paused) { bgm.play(); soundBtn.textContent = "Sound on"; }
+  else { bgm.pause(); soundBtn.textContent = "Sound off"; }
+});
+</script>
+</body>
+</html>
